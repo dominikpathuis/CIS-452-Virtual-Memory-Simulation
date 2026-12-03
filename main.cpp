@@ -1,4 +1,3 @@
-
 #include <iostream>
 #include <unistd.h>
 #include <sys/ptrace.h>
@@ -6,20 +5,51 @@
 #include <sys/errno.h>
 #include <linux/ptrace.h>
 #include <sys/user.h>
+#include <string>
+#include <cstdlib>
 
 int main(int argc, char* argv[]) {
+    std::string policy = "fifo";
+    int page_allocation = 10;
+    bool verbose = false;
+    bool quiet = false;
+    int i = 1;
+    // Parse vmtrace arguments
+    while (i < argc) {
+        std::string arg = argv[i];
+        if (arg == "-p" && i + 1 < argc) {
+            policy = argv[i + 1];
+            i += 2;
+        } else if (arg == "-n" && i + 1 < argc) {
+            page_allocation = atoi(argv[i + 1]);
+            i += 2;
+        } else if (arg == "-v") {
+            verbose = true;
+            i++;
+        } else if (arg == "-q") {
+            quiet = true;
+            i++;
+        } else {
+            break;
+        }
+    }
+    if (policy != "fifo" && policy != "lru" && policy != "clock" && policy != "lfu") {
+        std::cerr << "Invalid page replacement policy" << std::endl;
+        return 1;
+    }
     pid_t ch_pid = fork();
     if (ch_pid == 0) {
         // Tell parent to trace this process
         ptrace(static_cast<__ptrace_request>(PTRACE_TRACEME), getpid(), nullptr, nullptr);
         raise(SIGSTOP); // stop myself so the parent can start tracing
-        char *args[] = {(char *) "./short-loop", nullptr};
-        execvp(args[0], args);
+        execvp(argv[i], &argv[i]);
         perror("execvp");
         _exit(1);
     } else if (ch_pid > 0) {
         struct user_regs_struct regs;
         int status;
+        unsigned long last_page = 0;
+        unsigned long ref_count = 0;
         // Wait for the child to stop before starting to trace its instructions
         if (waitpid(ch_pid, &status, 0) == -1) {
             perror("waitpid");
@@ -31,7 +61,16 @@ int main(int argc, char* argv[]) {
                 perror("PTRACE_GETREGS");
                 break;
             }
-            std::cout << std::hex << regs.rip << std::endl;
+            unsigned long page_num = regs.rip >> PAGE_SHIFT;
+            ref_count++;
+            if (!quiet) {
+                if (ref_count == 1 || page_num != last_page) {
+                    std::cout << std::hex << regs.rip << " Page: " << page_num << std::endl;
+                } else if (verbose) {
+                    std::cout << std::hex << regs.rip << std::endl;
+                }
+            }
+            last_page = page_num;
             // Continue tracing to the next instruction
             if (ptrace((__ptrace_request) PTRACE_SINGLESTEP, ch_pid, nullptr, nullptr) == -1) {
                 perror("PTRACE_SINGLESTEP");
@@ -42,7 +81,8 @@ int main(int argc, char* argv[]) {
                 break;
             }
         }
-        std::cout << "From Parent" << std::endl;
+        std::cout << std::dec << "Page Allocation: " << page_allocation
+                  << ", RefCount: " << ref_count << std::endl;
     } else {
         perror("fork");
         return 1;
