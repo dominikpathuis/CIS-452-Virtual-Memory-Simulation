@@ -1,4 +1,3 @@
-
 #include <iostream>
 #include <unistd.h>
 #include <sys/ptrace.h>
@@ -18,6 +17,63 @@ bool fifo(std::vector<unsigned long>& pages, unsigned long page_num, int page_al
     if (pages.size() >= page_allocation)
         pages.erase(pages.begin());
     pages.push_back(page_num);
+    return true;
+}
+
+bool lru(std::vector<unsigned long>& pages, unsigned long page_num, int page_allocation) {
+    for (int i = 0; i < pages.size(); i++) {
+        if (pages[i] == page_num) {
+            pages.erase(pages.begin() + i);
+            pages.push_back(page_num);
+            return false;
+        }
+    }
+    if (pages.size() >= page_allocation)
+        pages.erase(pages.begin());
+    pages.push_back(page_num);
+    return true;
+}
+
+bool clock(std::vector<unsigned long>& pages, std::vector<int>& ref_bits, int& hand, unsigned long page_num, int page_allocation) {
+    for (int i = 0; i < pages.size(); i++) {
+        if (pages[i] == page_num) {
+            ref_bits[i] = 1;
+            return false;
+        }
+    }
+    if (pages.size() < page_allocation) {
+        pages.push_back(page_num);
+        ref_bits.push_back(1);
+    } else {
+        while (ref_bits[hand] == 1) {
+            ref_bits[hand] = 0;
+            hand = (hand + 1) % page_allocation;
+        }
+        pages[hand] = page_num;
+        ref_bits[hand] = 1;
+        hand = (hand + 1) % page_allocation;
+    }
+    return true;
+}
+
+bool lfu(std::vector<unsigned long>& pages, std::vector<int>& frequencies, unsigned long page_num, int page_allocation) {
+    for (int i = 0; i < pages.size(); i++) {
+        if (pages[i] == page_num) {
+            frequencies[i]++;
+            return false;
+        }
+    }
+    if (pages.size() >= page_allocation) {
+        int min_index = 0;
+        for (int i = 1; i < frequencies.size(); i++) {
+            if (frequencies[i] < frequencies[min_index])
+                min_index = i;
+        }
+        pages.erase(pages.begin() + min_index);
+        frequencies.erase(frequencies.begin() + min_index);
+    }
+    pages.push_back(page_num);
+    frequencies.push_back(1);
     return true;
 }
 
@@ -65,6 +121,9 @@ int main(int argc, char* argv[]) {
         unsigned long ref_count = 0;
         unsigned long page_faults = 0;
         std::vector<unsigned long> pages;
+        std::vector<int> ref_bits;
+        int hand = 0;
+        std::vector<int> frequencies;
         // Wait for the child to stop before starting to trace its instructions
         if (waitpid(ch_pid, &status, 0) == -1) {
             perror("waitpid");
@@ -80,6 +139,15 @@ int main(int argc, char* argv[]) {
             ref_count++;
             if (policy == "fifo") {
                 if (fifo(pages, page_num, page_allocation))
+                    page_faults++;
+            } else if (policy == "lru") {
+                if (lru(pages, page_num, page_allocation))
+                    page_faults++;
+            } else if (policy == "clock") {
+                if (clock(pages, ref_bits, hand, page_num, page_allocation))
+                    page_faults++;
+            } else if (policy == "lfu") {
+                if (lfu(pages, frequencies, page_num, page_allocation))
                     page_faults++;
             }
             if (!quiet) {
