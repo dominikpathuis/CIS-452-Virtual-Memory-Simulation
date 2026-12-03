@@ -1,7 +1,7 @@
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
-Makefile
+
 vmtrace
 short-loop
 *.o

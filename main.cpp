@@ -1,3 +1,4 @@
+
 #include <iostream>
 #include <unistd.h>
 #include <sys/ptrace.h>
@@ -8,6 +9,7 @@
 #include <string>
 #include <cstdlib>
 #include <vector>
+#include <iomanip>
 
 bool fifo(std::vector<unsigned long>& pages, unsigned long page_num, int page_allocation) {
     for (unsigned long page : pages) {
@@ -152,9 +154,11 @@ int main(int argc, char* argv[]) {
             }
             if (!quiet) {
                 if (ref_count == 1 || page_num != last_page) {
-                    std::cout << std::hex << regs.rip << " Page: " << page_num << std::endl;
+                    std::cout << std::dec << "[" << ref_count << "/" << page_faults << "] at "
+                              << std::hex << regs.rip << " Page " << page_num << std::endl;
                 } else if (verbose) {
-                    std::cout << std::hex << regs.rip << std::endl;
+                    std::cout << std::dec << "[" << ref_count << "/" << page_faults << "] at "
+                              << std::hex << regs.rip << std::endl;
                 }
             }
             last_page = page_num;
@@ -168,9 +172,11 @@ int main(int argc, char* argv[]) {
                 break;
             }
         }
+        double percentage = 100.0 * page_faults / ref_count;
         std::cout << std::dec << "Page Allocation: " << page_allocation
                   << ", RefCount: " << ref_count
-                  << ", Page Faults: " << page_faults << std::endl;
+                  << ", Page Faults: " << page_faults
+                  << " (" << std::fixed << std::setprecision(4) << percentage << "%)" << std::endl;
     } else {
         perror("fork");
         return 1;
