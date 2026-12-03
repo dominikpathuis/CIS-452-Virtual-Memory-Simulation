@@ -1,3 +1,4 @@
+
 #include <iostream>
 #include <unistd.h>
 #include <sys/ptrace.h>
@@ -7,6 +8,18 @@
 #include <sys/user.h>
 #include <string>
 #include <cstdlib>
+#include <vector>
+
+bool fifo(std::vector<unsigned long>& pages, unsigned long page_num, int page_allocation) {
+    for (unsigned long page : pages) {
+        if (page == page_num)
+            return false;
+    }
+    if (pages.size() >= page_allocation)
+        pages.erase(pages.begin());
+    pages.push_back(page_num);
+    return true;
+}
 
 int main(int argc, char* argv[]) {
     std::string policy = "fifo";
@@ -50,6 +63,8 @@ int main(int argc, char* argv[]) {
         int status;
         unsigned long last_page = 0;
         unsigned long ref_count = 0;
+        unsigned long page_faults = 0;
+        std::vector<unsigned long> pages;
         // Wait for the child to stop before starting to trace its instructions
         if (waitpid(ch_pid, &status, 0) == -1) {
             perror("waitpid");
@@ -63,6 +78,10 @@ int main(int argc, char* argv[]) {
             }
             unsigned long page_num = regs.rip >> PAGE_SHIFT;
             ref_count++;
+            if (policy == "fifo") {
+                if (fifo(pages, page_num, page_allocation))
+                    page_faults++;
+            }
             if (!quiet) {
                 if (ref_count == 1 || page_num != last_page) {
                     std::cout << std::hex << regs.rip << " Page: " << page_num << std::endl;
@@ -82,7 +101,8 @@ int main(int argc, char* argv[]) {
             }
         }
         std::cout << std::dec << "Page Allocation: " << page_allocation
-                  << ", RefCount: " << ref_count << std::endl;
+                  << ", RefCount: " << ref_count
+                  << ", Page Faults: " << page_faults << std::endl;
     } else {
         perror("fork");
         return 1;
